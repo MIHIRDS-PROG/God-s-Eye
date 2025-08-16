@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>God's Eye</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #00ffff; --secondary-color: #0d1a26; --background-color: #020a12;
+            --glow-color: rgba(0, 255, 255, 0.75); --border-color: rgba(0, 255, 255, 0.3);
+            --success-color: #00ff00; --error-color: #ff0000;
+        }
+        body {
+            font-family: 'Orbitron', sans-serif; background-color: var(--background-color);
+            color: var(--primary-color); overflow: hidden; -webkit-user-select: none; user-select: none;
+        }
+        @media (orientation: portrait) {
+            html, body {
+                transform: rotate(90deg); transform-origin: left top; width: 100vh; height: 100vw;
+                overflow-x: hidden; position: absolute; top: 100%; left: 0;
+            }
+        }
+        .hud-border {
+            border: 1px solid var(--border-color);
+            box-shadow: 0 0 10px var(--glow-color), inset 0 0 10px var(--glow-color);
+        }
+        @keyframes flicker { 0%, 100% { opacity: 1; } 50% { opacity: 0.8; } }
+        .flicker { animation: flicker 1.5s infinite; }
+        .corner-bracket { position: absolute; width: 20px; height: 20px; border-color: var(--primary-color); border-style: solid; }
+        .corner-bracket.top-left { top: -2px; left: -2px; border-width: 2px 0 0 2px; }
+        .corner-bracket.top-right { top: -2px; right: -2px; border-width: 2px 2px 0 0; }
+        .corner-bracket.bottom-left { bottom: -2px; left: -2px; border-width: 0 0 2px 2px; }
+        .corner-bracket.bottom-right { bottom: -2px; right: -2px; border-width: 0 0 2px 2px; }
+        
+        #background-globe {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1;
+            pointer-events: none;
+        }
+        #foreground-ui {
+            position: relative; z-index: 10; width: 100%; height: 100%;
+        }
+        .nfc-panel {
+            background-color: rgba(2, 10, 18, 0.9); /* Opaque for readability */
+            backdrop-filter: blur(10px);
+        }
+        .scan-btn {
+            background-color: transparent; border: 1px solid var(--primary-color);
+            transition: all 0.3s; text-shadow: 0 0 8px var(--glow-color);
+        }
+        .scan-btn:hover { background-color: var(--primary-color); color: var(--background-color); text-shadow: none; }
+        #log-container { font-family: monospace; }
+        .log-entry { border-left: 2px solid var(--primary-color); }
+        .log-success { border-left-color: var(--success-color); color: var(--success-color); }
+        .log-error { border-left-color: var(--error-color); color: var(--error-color); }
+
+        #main-content-wrapper {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 90%;
+            height: 75%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+        }
+        #left-panel, #right-panel { height: 100%; }
+
+        /* Splash Screen Styles */
+        #splash-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--background-color); z-index: 100;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            cursor: pointer; transition: opacity 1s ease-out;
+        }
+        #splash-logo { width: 150px; height: 150px; filter: drop-shadow(0 0 10px var(--glow-color)); }
+        @keyframes glitch { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-2px, 2px); } 40% { transform: translate(-2px, -2px); } 60% { transform: translate(2px, 2px); } 80% { transform: translate(2px, -2px); } }
+        .glitch { animation: glitch 0.2s infinite; }
+        #welcome-text {
+            font-family: monospace; font-size: 1.5rem; margin-top: 2rem;
+            border-right: .15em solid var(--primary-color); white-space: nowrap; overflow: hidden; letter-spacing: .15em;
+        }
+        @keyframes typing { from { width: 0 } to { width: 100% } }
+        @keyframes blink-caret { from, to { border-color: transparent } 50% { border-color: var(--primary-color); } }
+        .typing-effect { animation: typing 3s steps(30, end), blink-caret .75s step-end infinite; }
+    </style>
+</head>
+<body class="w-screen h-screen">
+
+    <!-- Splash Screen -->
+    <div id="splash-screen">
+        <svg id="splash-logo" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+                <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" style="stop-color:#00ffff;stop-opacity:1" />
+                    <stop offset="100%" style="stop-color:#008f8f;stop-opacity:1" />
+                </linearGradient>
+            </defs>
+            <path d="M10 90 L10 20 L30 40 L50 20 L70 40 L90 20 L90 90" stroke="url(#grad)" stroke-width="5" fill="none" stroke-linejoin="miter" />
+        </svg>
+        <div id="welcome-text-container" class="opacity-0 transition-opacity duration-500">
+             <h2 id="welcome-text"></h2>
+        </div>
+        <p id="click-prompt" class="mt-8 text-lg flicker">Click to Enter</p>
+    </div>
+
+    <!-- Background Layer: 3D Globe -->
+    <div id="background-globe"></div>
+
+    <!-- Foreground Layer: UI -->
+    <div id="foreground-ui" class="p-4 flex-col h-full hidden">
+        <header class="hud-border nfc-panel flex items-center justify-between px-4 py-2 relative flex-shrink-0">
+             <div class="corner-bracket top-left"></div><div class="corner-bracket top-right"></div><div class="corner-bracket bottom-left"></div><div class="corner-bracket bottom-right"></div>
+            <h1 class="text-xl md:text-2xl font-bold uppercase flicker">God's Eye</h1>
+            <div id="clock" class="text-sm md:text-lg font-mono"></div>
+        </header>
+
+        <div id="main-content-wrapper">
+            <div id="left-panel" class="hud-border nfc-panel p-4 flex flex-col relative">
+                <div class="corner-bracket top-left"></div><div class="corner-bracket top-right"></div><div class="corner-bracket bottom-left"></div><div class="corner-bracket bottom-right"></div>
+                <h2 class="text-lg font-bold border-b border-b-cyan-700 pb-2">SYSTEM CONSOLE</h2>
+                <div id="log-container" class="flex-grow mt-2 overflow-y-auto text-sm pr-2">
+                    <div class="log-entry pl-2">Initializing Web NFC module...</div>
+                    <div id="nfc-support-status" class="log-entry pl-2">Checking for hardware support...</div>
+                </div>
+                <button id="scan-button" class="scan-btn w-full py-3 mt-4 rounded-md uppercase font-bold text-lg" disabled>Awaiting Hardware</button>
+            </div>
+            <div id="right-panel" class="hud-border nfc-panel p-4 flex flex-col relative">
+                <div class="corner-bracket top-left"></div><div class="corner-bracket top-right"></div><div class="corner-bracket bottom-left"></div><div class="corner-bracket bottom-right"></div>
+                <h2 class="text-lg font-bold border-b border-b-cyan-700 pb-2">TAG DATA READOUT</h2>
+                <div id="data-container" class="flex-grow mt-2 overflow-y-auto font-mono text-sm">
+                    <p class="opacity-50 text-center pt-8">Awaiting scan...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            setupSplashScreen();
+            setupBackgroundGlobe();
+        });
+
+        function setupSplashScreen() {
+            const splashScreen = document.getElementById('splash-screen');
+            const foregroundUi = document.getElementById('foreground-ui');
+            const clickPrompt = document.getElementById('click-prompt');
+            const logo = document.getElementById('splash-logo');
+            const welcomeTextContainer = document.getElementById('welcome-text-container');
+            const welcomeText = document.getElementById('welcome-text');
+            let soundPlayed = false;
+
+            function playHackersSound() {
+                if (soundPlayed) return;
+                soundPlayed = true;
+                const synth = new Tone.FMSynth({ modulationIndex: 10, envelope: { attack: 0.01, decay: 0.2, release: 0.2 }, modulation: { type: "square" }, modulationEnvelope: { attack: 0.01, decay: 0.2, release: 0.2 } }).toDestination();
+                const now = Tone.now();
+                synth.triggerAttackRelease("C2", "8n", now);
+                synth.triggerAttackRelease("G2", "8n", now + 0.2);
+                synth.triggerAttackRelease("E3", "8n", now + 0.4);
+                synth.triggerAttackRelease("A3", "4n", now + 0.6);
+            }
+
+            splashScreen.addEventListener('click', async () => {
+                await Tone.start();
+                playHackersSound();
+                clickPrompt.style.display = 'none';
+                logo.classList.add('glitch');
+                welcomeTextContainer.classList.remove('opacity-0');
+                welcomeText.textContent = "Welcome to NFC Hack";
+                welcomeText.classList.add('typing-effect');
+                setTimeout(() => logo.classList.remove('glitch'), 1000);
+                setTimeout(() => {
+                    splashScreen.style.opacity = '0';
+                    foregroundUi.classList.remove('hidden');
+                    foregroundUi.classList.add('flex');
+                    setTimeout(() => {
+                        splashScreen.style.display = 'none';
+                        setupNFCModule();
+                    }, 1000);
+                }, 4000);
+            }, { once: true });
+        }
+
+        function setupNFCModule() {
+            const clockElement = document.getElementById('clock');
+            const scanButton = document.getElementById('scan-button');
+            const logContainer = document.getElementById('log-container');
+            const dataContainer = document.getElementById('data-container');
+            const nfcSupportStatus = document.getElementById('nfc-support-status');
+
+            function setClock() {
+                clockElement.textContent = "Saturday, August 16, 2025 | 03:28 PM IST";
+            }
+            setClock();
+
+            function log(message, type = 'info') {
+                const entry = document.createElement('div');
+                entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+                entry.classList.add('log-entry', 'pl-2', 'mt-1');
+                if (type === 'success') entry.classList.add('log-success');
+                if (type === 'error') entry.classList.add('log-error');
+                logContainer.appendChild(entry);
+                logContainer.scrollTop = logContainer.scrollHeight;
+            }
+
+            if ('NDEFReader' in window) {
+                nfcSupportStatus.textContent = "Web NFC hardware supported.";
+                nfcSupportStatus.classList.add('log-success');
+                scanButton.textContent = "Scan NFC Tag";
+                scanButton.disabled = false;
+                log("Ready to scan. Press button and tap tag.");
+            } else {
+                nfcSupportStatus.textContent = "Web NFC not supported on this device/browser.";
+                nfcSupportStatus.classList.add('log-error');
+                log("Error: Try Chrome on an Android device.", 'error');
+            }
+
+            scanButton.addEventListener('click', async () => {
+                log("Scan initiated. Hold tag near phone...");
+                dataContainer.innerHTML = `<p class="opacity-50 text-center pt-8 flicker">Scanning...</p>`;
+                try {
+                    const reader = new NDEFReader();
+                    await reader.scan();
+                    reader.addEventListener("readingerror", () => {
+                        log("Error reading tag.", 'error');
+                        dataContainer.innerHTML = `<p class="text-red-500 text-center pt-8">Could not read tag.</p>`;
+                    });
+                    reader.addEventListener("reading", event => {
+                        log("NFC Tag Detected!", 'success');
+                        const { message, serialNumber } = event;
+                        displayTagData(serialNumber, message.records);
+                    });
+                } catch (error) {
+                    log(`Scan Error: ${error}`, 'error');
+                    dataContainer.innerHTML = `<p class="text-red-500 text-center pt-8">Scan failed. Grant permissions.</p>`;
+                }
+            });
+
+            function displayTagData(serialNumber, records) {
+                dataContainer.innerHTML = '';
+                dataContainer.innerHTML += `<div><strong>Serial Number (UID):</strong> <span class="text-white">${serialNumber || 'N/A'}</span></div>`;
+                dataContainer.innerHTML += `<div class="mt-4 pt-2 border-t border-t-cyan-700"><strong>NDEF Records (${records.length}):</strong></div>`;
+                if (records.length === 0) {
+                    dataContainer.innerHTML += '<p class="opacity-50">No NDEF records found.</p>';
+                }
+                const textDecoder = new TextDecoder();
+                records.forEach((record, i) => {
+                    let content = `Record ${i+1}: [${record.recordType}]`;
+                    switch (record.recordType) {
+                        case "text": content += `<br>  └─ Text: "${textDecoder.decode(record.data)}"`; break;
+                        case "url": content += `<br>  └─ URL: <a href="${textDecoder.decode(record.data)}" target="_blank" class="text-cyan-300 underline">${textDecoder.decode(record.data)}</a>`; break;
+                        default: content += `<br>  └─ Data: (Raw bytes not displayed)`; break;
+                    }
+                    dataContainer.innerHTML += `<div class="mt-2 pl-2 border-l-2 border-cyan-500">${content}</div>`;
+                });
+            }
+        }
+
+        function setupBackgroundGlobe() {
+            let scene, camera, renderer, earth, clouds, stars;
+            const globeContainer = document.getElementById('background-globe');
+
+            function init() {
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+                camera.position.z = 15;
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                globeContainer.appendChild(renderer.domElement);
+
+                // Earth
+                const earthGeometry = new THREE.SphereGeometry(5, 64, 64);
+                const earthMaterial = new THREE.MeshPhongMaterial({
+                    map: new THREE.TextureLoader().load('https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/earthmap1k.jpg'),
+                    bumpMap: new THREE.TextureLoader().load('https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/earthbump1k.jpg'),
+                    bumpScale: 0.05,
+                });
+                earth = new THREE.Mesh(earthGeometry, earthMaterial);
+                scene.add(earth);
+
+                // Clouds
+                const cloudGeometry = new THREE.SphereGeometry(5.1, 64, 64);
+                const cloudMaterial = new THREE.MeshPhongMaterial({
+                    map: new THREE.TextureLoader().load('https://raw.githubusercontent.com/jeromeetienne/threex.planets/master/images/earthcloudmap.jpg'),
+                    transparent: true,
+                    opacity: 0.3
+                });
+                clouds = new THREE.Mesh(cloudGeometry, cloudMaterial);
+                scene.add(clouds);
+
+                // Stars
+                const starGeometry = new THREE.BufferGeometry();
+                const starVertices = [];
+                for (let i = 0; i < 10000; i++) {
+                    const x = (Math.random() - 0.5) * 2000;
+                    const y = (Math.random() - 0.5) * 2000;
+                    const z = -Math.random() * 2000;
+                    starVertices.push(x, y, z);
+                }
+                starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+                const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 0.7 });
+                stars = new THREE.Points(starGeometry, starMaterial);
+                scene.add(stars);
+
+                const ambientLight = new THREE.AmbientLight(0xcccccc, 0.5);
+                scene.add(ambientLight);
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+                directionalLight.position.set(5, 3, 5);
+                scene.add(directionalLight);
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                animate();
+            }
+            
+            function animate() {
+                requestAnimationFrame(animate);
+                earth.rotation.y += 0.0005;
+                clouds.rotation.y += 0.0006;
+                renderer.render(scene, camera);
+            }
+
+            init();
+        }
+    </script>
+</body>
+</html>
